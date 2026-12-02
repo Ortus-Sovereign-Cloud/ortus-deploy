@@ -14,6 +14,35 @@ publicUrl: ""
 #   extraEnv: [{name: ORTUS_TRUSTED_PROXIES, value: "10.0.0.0/8"}]
 extraEnv: []
 
+# Hosted Ortus: workspaces people sign up for, each at <name>.<domain>
+# (a wildcard certificate and DNS for *.<domain> and app.<domain>). One
+# program owns every workspace (a SQLite file each, on the volume below),
+# so the roles' workloads and the migrate job are replaced by one pod;
+# the database settings are not used. Off by default.
+hosted:
+  enabled: false
+  domain: ""
+  # Sign-up at app.<domain>: closed until the owner opens it.
+  signupOpen: false
+  # The operators' own workspace (the owner console), by name.
+  console: ""
+  # Workspaces open at once at most (about 2.7 MB of memory each).
+  maxOpen: 2000
+  storage: 50Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 8Gi}
+  stripe:
+    # A secret with keys `key` and `webhook_secret`; empty: no billing.
+    existingSecret: ""
+    live: false
+  mailRelay:
+    # host:port of the relay; empty: direct delivery.
+    address: ""
+    # A secret with keys `user` and `password`.
+    existingSecret: ""
+
 # One workload per role.
 roles:
   web:

@@ -1,4 +1,4 @@
-{{- if .Values.migrateJob.enabled }}
+{{- if and .Values.migrateJob.enabled (not .Values.hosted.enabled) }}
 # Before an upgrade's new pods start, the database is brought up to date
 # once (`ortus migrate`), so no new pod waits on it and the old pods keep
 # running on a schema they still understand (migrations only add: the

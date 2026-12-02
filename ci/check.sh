@@ -57,6 +57,22 @@ grep -q 'name: t-secrets$' <<<"$rendered" || { echo "check: the master key secre
 if helm template t charts/ortus --set secrets.existingSecret=mine | grep -q 'name: t-secrets$'; then
   echo "check: secrets.existingSecret must replace the made secret" >&2; exit 1
 fi
+# Hosted Ortus: one pod serving every workspace; no per-role workloads, no
+# database (a SQLite file per workspace), the shared Services select it;
+# sign-up closed unless opened; a domain is required.
+hosted="$(helm template t charts/ortus --set hosted.enabled=true --set hosted.domain=ortus.example --set hosted.console=ops)"
+for want in 'args: ["serve-hosted"]' 'value: "web,worker,mail,media"' 'value: "ortus.example"' 'value: "closed"' 'name: ORTUS_HOSTED_CONSOLE' 'name: workspaces'; do
+  grep -qF -- "$want" <<<"$hosted" || { echo "check: hosted mode does not render $want" >&2; exit 1; }
+done
+for unwanted in 'kind: Deployment' 'kind: Cluster' 'ORTUS_DATABASE_URL' 'args: ["migrate"]'; do
+  grep -qF -- "$unwanted" <<<"$hosted" && { echo "check: hosted mode must not render $unwanted" >&2; exit 1; }
+done
+[ "$(grep -c 'app.kubernetes.io/component: hosted$' <<<"$hosted")" -ge 4 ] || { echo "check: the Services do not select the hosted pod" >&2; exit 1; }
+helm template t charts/ortus --set hosted.enabled=true --set hosted.domain=ortus.example --set hosted.signupOpen=true | grep -qF 'value: "open"' || { echo "check: sign-up does not open" >&2; exit 1; }
+if helm template t charts/ortus --set hosted.enabled=true >/dev/null 2>&1; then
+  echo "check: hosted mode without a domain must be refused" >&2; exit 1
+fi
+grep -q 'serve-hosted' <<<"$rendered" && { echo "check: hosted must be off by default" >&2; exit 1; }
 # No GPL, AGPL, LGPL or MPL in what the chart runs: every image is listed
 # here with its licence, and an image not in the list fails the check.
 ci/images.sh

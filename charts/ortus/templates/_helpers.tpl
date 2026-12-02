@@ -33,6 +33,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
+{{- if not .Values.hosted.enabled }}
 - name: ORTUS_DATABASE_URL
   valueFrom:
     secretKeyRef:
@@ -40,6 +41,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
       key: {{ include "ortus.dbKey" . }}
 - name: ORTUS_DATABASE_MAX_CONNECTIONS
   value: {{ .Values.database.maxConnections | quote }}
+{{- end }}
 - name: ORTUS_FILES_S3_ENDPOINT
   value: {{ include "ortus.s3Endpoint" . | quote }}
 - name: ORTUS_FILES_S3_BUCKET

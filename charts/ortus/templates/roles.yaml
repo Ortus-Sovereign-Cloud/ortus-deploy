@@ -1,7 +1,7 @@
 {{- $root := . -}}
 {{- range $role := list "web" "worker" "mail" "media" }}
 {{- $spec := index $root.Values.roles $role }}
-{{- if or (eq $role "web") (eq $role "worker") $spec.enabled }}
+{{- if and (not $root.Values.hosted.enabled) (or (eq $role "web") (eq $role "worker") $spec.enabled) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -173,7 +173,7 @@ spec:
   type: {{ .Values.roles.mail.service.type }}
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: mail
+    app.kubernetes.io/component: {{ if .Values.hosted.enabled }}hosted{{ else }}mail{{ end }}
   ports:
     - {name: smtp, port: 25, targetPort: smtp}
     - {name: submission, port: 587, targetPort: submission}
@@ -199,7 +199,7 @@ spec:
   type: {{ .Values.roles.media.service.type }}
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: media
+    app.kubernetes.io/component: {{ if .Values.hosted.enabled }}hosted{{ else }}media{{ end }}
   ports:
     - {name: media-udp, port: {{ .Values.roles.media.port }}, targetPort: media-udp, protocol: UDP}
     - {name: media-tcp, port: {{ .Values.roles.media.port }}, targetPort: media-tcp, protocol: TCP}
@@ -217,7 +217,7 @@ spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: media
+    app.kubernetes.io/component: {{ if .Values.hosted.enabled }}hosted{{ else }}media{{ end }}
   ports:
     - {name: turn, port: 3478, targetPort: turn, protocol: TCP}
 {{- end }}
@@ -234,7 +234,7 @@ spec:
   type: {{ .Values.web.service.type }}
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: web
+    app.kubernetes.io/component: {{ if .Values.hosted.enabled }}hosted{{ else }}web{{ end }}
   ports:
     - name: http
       port: {{ .Values.web.service.port }}

@@ -1,7 +1,7 @@
 {{- if not (has .Values.database.mode (list "bundled" "external")) }}
 {{- fail "database.mode must be bundled or external" }}
 {{- end }}
-{{- if eq .Values.database.mode "bundled" }}
+{{- if and (eq .Values.database.mode "bundled") (not .Values.hosted.enabled) }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:

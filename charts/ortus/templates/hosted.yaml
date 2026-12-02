@@ -1,0 +1,164 @@
+{{- if .Values.hosted.enabled }}
+{{- $h := .Values.hosted }}
+{{- $media := .Values.roles.media }}
+{{- $mail := .Values.roles.mail }}
+# Hosted Ortus: every workspace at <name>.<domain>, one program owning
+# them all (each workspace is a SQLite file of its own on the volume), so
+# one replica with every role. The web, mail and media Services above
+# select it. Files and restore points go to the S3 store as for an
+# installation of its own, each workspace under its own prefix.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "ortus.name" . }}-hosted
+  labels:
+    {{- include "ortus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hosted
+spec:
+  replicas: 1
+  serviceName: {{ include "ortus.name" . }}-web
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: hosted
+  template:
+    metadata:
+      labels:
+        {{- include "ortus.labels" . | nindent 8 }}
+        app.kubernetes.io/component: hosted
+    spec:
+      {{- include "ortus.podSpecCommon" . | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: ortus
+          image: {{ include "ortus.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve-hosted"]
+          env:
+            - name: ORTUS_ROLES
+              value: "web,worker,mail,media"
+            {{- include "ortus.env" . | nindent 12 }}
+            - name: ORTUS_HOSTED_DOMAIN
+              value: {{ required "hosted.domain is required (workspaces are <name>.<domain>)" $h.domain | quote }}
+            - name: ORTUS_HOSTED_SCHEME
+              value: "https"
+            - name: ORTUS_HOSTED_SIGNUP
+              value: {{ if $h.signupOpen }}"open"{{ else }}"closed"{{ end }}
+            - name: ORTUS_HOSTED_MAX_OPEN
+              value: {{ $h.maxOpen | quote }}
+            {{- with $h.console }}
+            - name: ORTUS_HOSTED_CONSOLE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $h.stripe.existingSecret }}
+            # Billing (Stripe Managed Payments): keys `key` and `webhook_secret`.
+            - name: ORTUS_HOSTED_STRIPE_KEY
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: key}}
+            - name: ORTUS_HOSTED_STRIPE_WEBHOOK_SECRET
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: webhook_secret}}
+            {{- end }}
+            {{- if $h.stripe.live }}
+            - name: ORTUS_HOSTED_STRIPE_LIVE
+              value: "1"
+            {{- end }}
+            {{- with $h.mailRelay.address }}
+            # Mail to outside addresses through the relay (host:port);
+            # `user` and `password` from the secret.
+            - name: ORTUS_MAIL_RELAY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $h.mailRelay.existingSecret }}
+            - name: ORTUS_MAIL_RELAY_USER
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: user}}
+            - name: ORTUS_MAIL_RELAY_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: password}}
+            {{- end }}
+            - name: ORTUS_WEB_IP
+              value: "0.0.0.0"
+            - name: ORTUS_WEB_PORT
+              value: "7878"
+            {{- if .Values.dav.enabled }}
+            - name: ORTUS_DAV_LISTEN
+              value: "0.0.0.0:{{ .Values.dav.port }}"
+            {{- end }}
+            - name: ORTUS_SMTP_LISTEN
+              value: "0.0.0.0:2525"
+            - name: ORTUS_SUBMISSION_LISTEN
+              value: "0.0.0.0:2587"
+            - name: ORTUS_SUBMISSIONS_LISTEN
+              value: "0.0.0.0:2465"
+            - name: ORTUS_IMAP_LISTEN
+              value: "0.0.0.0:2143"
+            - name: ORTUS_IMAPS_LISTEN
+              value: "0.0.0.0:2993"
+            {{- with $mail.hostname }}
+            - name: ORTUS_MAIL_HOSTNAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $mail.tlsSecret }}
+            - name: ORTUS_MAIL_TLS_CERT
+              value: /tls/tls.crt
+            - name: ORTUS_MAIL_TLS_KEY
+              value: /tls/tls.key
+            {{- end }}
+            - name: ORTUS_MEDIA_LISTEN
+              value: "0.0.0.0:{{ $media.port }}"
+            {{- with $media.publicAddress }}
+            - name: ORTUS_MEDIA_PUBLIC
+              value: {{ . | quote }}
+            {{- end }}
+            - name: ORTUS_MEDIA_SIGNAL_LISTEN
+              value: "127.0.0.1:{{ $media.signalPort }}"
+          ports:
+            - {name: http, containerPort: 7878}
+            {{- if .Values.dav.enabled }}
+            - {name: dav, containerPort: {{ .Values.dav.port }}}
+            {{- end }}
+            - {name: smtp, containerPort: 2525}
+            - {name: submission, containerPort: 2587}
+            - {name: imap, containerPort: 2143}
+            {{- if $mail.tlsSecret }}
+            - {name: submissions, containerPort: 2465}
+            - {name: imaps, containerPort: 2993}
+            {{- end }}
+            - {name: media-udp, containerPort: {{ $media.port }}, protocol: UDP}
+            - {name: media-tcp, containerPort: {{ $media.port }}, protocol: TCP}
+          # The front answers its health; workspaces open on demand.
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 2
+            failureThreshold: 150
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          resources: {{ toYaml $h.resources | nindent 12 }}
+          volumeMounts:
+            - name: workspaces
+              mountPath: /data
+            {{- if $mail.tlsSecret }}
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- end }}
+      {{- if $mail.tlsSecret }}
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ $mail.tlsSecret }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: workspaces
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $h.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $h.storage }}
+{{- end }}
